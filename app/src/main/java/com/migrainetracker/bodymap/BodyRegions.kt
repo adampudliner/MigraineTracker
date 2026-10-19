@@ -49,7 +49,8 @@ object BodyRegions {
     const val HEIGHT = 170f
 
     val labels: Map<String, String> = linkedMapOf(
-        "top_head" to "Top of head",
+        "right_top_head" to "Right top of head",
+        "left_top_head" to "Left top of head",
         "right_forehead" to "Right forehead",
         "left_forehead" to "Left forehead",
         "right_temple" to "Right temple",
@@ -83,6 +84,13 @@ object BodyRegions {
     )
 
     fun label(id: String): String = labels[id] ?: id
+
+    const val LEGACY_TOP_HEAD = "top_head"
+
+    /** Converts region ids from older app versions ("top_head" became left + right halves). */
+    fun upgradeIds(ids: List<String>): List<String> =
+        if (LEGACY_TOP_HEAD !in ids) ids
+        else ids.flatMap { if (it == LEGACY_TOP_HEAD) listOf("right_top_head", "left_top_head") else listOf(it) }.distinct()
 
     fun area(id: String): BodyArea = when {
         "neck" in id -> BodyArea.NECK
@@ -120,7 +128,8 @@ object BodyRegions {
                 Area("left_front_neck", Box(50f, A, Z, Z)),
             )),
             Layer(headFront, listOf(
-                Area("top_head", Box(A, A, Z, 14f)),
+                Area("right_top_head", Box(A, A, 50f, 14f)),
+                Area("left_top_head", Box(50f, A, Z, 14f)),
                 Area("right_temple", Box(A, 14f, 38f, 36f)),
                 Area("left_temple", Box(62f, 14f, Z, 36f)),
                 Area("right_forehead", Box(38f, 14f, 50f, 26f)),
@@ -163,7 +172,8 @@ object BodyRegions {
                 Area("right_back_neck", Box(50f, A, Z, Z)),
             )),
             Layer(headFront, listOf(
-                Area("top_head", Box(A, A, Z, 16f)),
+                Area("left_top_head", Box(A, A, 50f, 16f)),
+                Area("right_top_head", Box(50f, A, Z, 16f)),
                 Area("left_back_head", Box(A, 16f, 50f, 40f)),
                 Area("right_back_head", Box(50f, 16f, Z, 40f)),
                 Area("left_base_skull", Box(A, 40f, 50f, Z)),
@@ -200,7 +210,7 @@ object BodyRegions {
                 Area("left_back_neck", Box(55f, A, Z, Z)),
             )),
             Layer(headSide, listOf(
-                Area("top_head", Box(A, A, Z, 14f)),
+                Area("left_top_head", Box(A, A, Z, 14f)),
                 Area("left_forehead", Box(A, 14f, 42f, 28f)),
                 Area("left_eye", Box(A, 28f, 42f, 38f)),
                 Area("left_cheek", Box(A, 38f, 44f, 50f)),

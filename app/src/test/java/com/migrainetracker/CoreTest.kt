@@ -66,7 +66,11 @@ class CoreTest {
         // Viewer-left on the front view is the patient's right.
         assertEquals("right_temple", front.hitTest(Pt(32f, 25f)))
         assertEquals("left_forehead", front.hitTest(Pt(55f, 20f)))
-        assertEquals("top_head", front.hitTest(Pt(50f, 8f)))
+        assertEquals("right_top_head", front.hitTest(Pt(45f, 8f)))
+        assertEquals("left_top_head", front.hitTest(Pt(55f, 8f)))
+        assertEquals("left_top_head", BodyRegions.view(ViewKind.BACK).hitTest(Pt(45f, 8f)))
+        assertEquals("left_top_head", BodyRegions.view(ViewKind.LEFT).hitTest(Pt(52f, 8f)))
+        assertEquals("right_top_head", BodyRegions.view(ViewKind.RIGHT).hitTest(Pt(48f, 8f)))
         assertEquals("left_front_neck", front.hitTest(Pt(55f, 68f)))
         assertNull(front.hitTest(Pt(2f, 2f)))
         val back = BodyRegions.view(ViewKind.BACK)
@@ -78,5 +82,14 @@ class CoreTest {
         // Every region id used by the views has a human-readable label.
         val ids = BodyRegions.views.values.flatMap { v -> v.layers.flatMap { l -> l.areas.map { it.regionId } } }.toSet()
         assertTrue(ids.all { it in BodyRegions.labels })
+    }
+
+    @Test
+    fun legacyTopOfHeadIsSplitIntoBothSides() {
+        assertEquals(
+            listOf("left_eye", "right_top_head", "left_top_head"),
+            BodyRegions.upgradeIds(listOf("left_eye", "top_head", "left_top_head")),
+        )
+        assertEquals(listOf("left_eye"), BodyRegions.upgradeIds(listOf("left_eye")))
     }
 }
