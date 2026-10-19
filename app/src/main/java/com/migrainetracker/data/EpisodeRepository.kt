@@ -1,5 +1,6 @@
 package com.migrainetracker.data
 
+import com.migrainetracker.bodymap.BodyRegions
 import kotlinx.coroutines.flow.Flow
 
 data class ImportResult(val added: Int, val skipped: Int)
@@ -24,7 +25,7 @@ class EpisodeRepository(private val dao: EpisodeDao) {
      * otherwise episodes are merged and exact duplicates (same type and start time) are skipped.
      */
     suspend fun import(episodes: List<Episode>, replace: Boolean): ImportResult {
-        val fresh = episodes.map { it.copy(id = 0) }
+        val fresh = episodes.map { it.copy(id = 0, locations = BodyRegions.upgradeIds(it.locations)) }
         if (replace) {
             dao.replaceAll(fresh)
             return ImportResult(added = fresh.size, skipped = 0)

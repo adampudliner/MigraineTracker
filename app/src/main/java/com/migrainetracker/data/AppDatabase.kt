@@ -12,6 +12,9 @@ import androidx.room.Transaction
 import androidx.room.TypeConverter
 import androidx.room.TypeConverters
 import androidx.room.Update
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
+import com.migrainetracker.bodymap.BodyRegions
 import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
@@ -59,15 +62,34 @@ interface EpisodeDao {
     }
 }
 
-@Database(entities = [Episode::class], version = 1, exportSchema = false)
+@Database(entities = [Episode::class], version = 2, exportSchema = false)
 @TypeConverters(Converters::class)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun episodeDao(): EpisodeDao
 
     companion object {
+        /** v2 split the "top of head" region into left and right halves. */
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                val converters = Converters()
+                val updates = mutableListOf<Pair<Long, String>>()
+                db.query("SELECT id, locations FROM episodes WHERE locations LIKE '%\"${BodyRegions.LEGACY_TOP_HEAD}\"%'").use { c ->
+                    while (c.moveToNext()) {
+                        val upgraded = BodyRegions.upgradeIds(converters.toList(c.getString(1)))
+                        updates += c.getLong(0) to converters.fromList(upgraded)
+                    }
+                }
+                for ((id, json) in updates) {
+                    db.execSQL("UPDATE episodes SET locations = ? WHERE id = ?", arrayOf<Any>(json, id))
+                }
+            }
+        }
+
         // Stored in the app's private data directory (/data/data/<pkg>/databases),
         // which the Android sandbox makes inaccessible to every other app.
         fun create(context: Context): AppDatabase =
-            Room.databaseBuilder(context, AppDatabase::class.java, "episodes.db").build()
+            Room.databaseBuilder(context, AppDatabase::class.java, "episodes.db")
+                .addMigrations(MIGRATION_1_2)
+                .build()
     }
 }

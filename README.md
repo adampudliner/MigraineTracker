@@ -10,7 +10,8 @@ encrypted backup/restore, and doctor-ready PDF/CSV reports.
   helped, and notes. You can add your own triggers and treatments, and the app offers them again
   next time.
 - **Interactive pain map**: tap regions on a sketch of the head, neck and back in **front, back,
-  left and right** views. There are 31 regions, including temples, behind the eyes, sinuses,
+  left and right** views. There are 32 regions, including the left and right top of the head,
+  temples, behind the eyes, sinuses,
   jaw/TMJ, ears, base of the skull, neck, trapezius, shoulders, spine, and upper and lower back.
 - **Analytics** for the last 30 days, 90 days, 1 year or all time:
   - duration (average, median, shortest and longest) for each type
