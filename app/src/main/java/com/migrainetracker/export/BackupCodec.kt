@@ -1,6 +1,7 @@
 package com.migrainetracker.export
 
 import com.migrainetracker.data.Episode
+import com.migrainetracker.data.progressionError
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.nio.ByteBuffer
@@ -15,7 +16,7 @@ import javax.crypto.spec.SecretKeySpec
 @Serializable
 data class BackupFile(
     val format: String = FORMAT,
-    val version: Int = 1,
+    val version: Int = 2,
     val exportedAt: Long,
     val episodes: List<Episode>,
 ) {
@@ -54,6 +55,10 @@ object BackupCodec {
             throw BackupException("The backup file is damaged or not a Headache Tracker backup.", e)
         }
         if (file.format != BackupFile.FORMAT) throw BackupException("This is not a Headache Tracker backup file.")
+        if (file.version !in 1..2) throw BackupException("Unsupported backup data version. Please update the app.")
+        file.episodes.forEach { episode ->
+            episode.progressionError()?.let { throw BackupException("Invalid episode in backup: $it") }
+        }
         return file
     }
 

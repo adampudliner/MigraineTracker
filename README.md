@@ -9,6 +9,11 @@ encrypted backup/restore, and doctor-ready PDF/CSV reports.
   later with one tap), severity from 1 to 10, known triggers, treatments with how much they
   helped, and notes. You can add your own triggers and treatments, and the app offers them again
   next time.
+- **Episode progression**: open an episode and tap **Add update** to record a timestamp,
+  severity, the pain locations at that time, and optional notes. Updates can be backdated
+  within an ongoing or completed episode, edited, or removed. **Save episode** persists
+  the changes. A chronological timeline and elapsed-time severity chart show how pain
+  changes; the original rating and locations stay as the starting observation.
 - **Interactive pain map**: tap regions on a sketch of the head, neck and back in **front, back,
   left and right** views. There are 32 regions, including the left and right top of the head,
   temples, behind the eyes, sinuses,
@@ -19,10 +24,20 @@ encrypted backup/restore, and doctor-ready PDF/CSV reports.
   - triggers, pain locations and treatments, each with average severity and duration
   - a body heat-map and left/right/both-sides breakdown
   - severity, time of day and day of week
+  Updates do not count as separate episodes. Severity statistics retain the initial rating;
+  location statistics include all locations recorded during an episode, counted once per
+  episode (including left/right side and heat-map summaries).
 - **Doctor report (PDF)** containing summary tables, the heat-map, trigger, location and treatment
-  tables, and an optional episode log with notes. **CSV export** for spreadsheets.
+  tables, and an optional episode log with progression tables. The personal-notes switch
+  also controls update notes. **CSV export** keeps one row per episode, with an update count
+  and a chronological progression column containing timestamps, ratings, locations and notes.
 - **Encrypted backup & restore**: one password-protected file (PBKDF2-SHA256 + AES-256-GCM).
   Import can merge, skipping duplicates, or replace all data.
+  Updates are included in encrypted backups. Older backups import with no updates; existing
+  on-phone history is preserved when upgrading to version 1.2. Merge skips episodes whose
+  type and start time already exist (including their updates); use Replace to fully restore
+  a newer backup over older on-phone history. Import version 1.2 backups into version 1.2 or
+  newer to retain progression data.
 
 ## Privacy design
 
@@ -49,7 +64,7 @@ Command line:
 ```powershell
 $env:JAVA_HOME = "<path to JDK 17>"
 .\gradlew.bat assembleDebug        # app\build\outputs\apk\debug\app-debug.apk
-.\gradlew.bat testDebugUnitTest    # unit tests (backup crypto, analytics, body-map hit testing)
+.\gradlew.bat testDebugUnitTest    # data, migration, backup, analytics and Robolectric Compose UI tests
 ```
 
 ### Installing on your phone

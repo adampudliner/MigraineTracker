@@ -1,5 +1,7 @@
 package com.migrainetracker.ui.editor
 
+import android.database.sqlite.SQLiteException
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -9,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -46,9 +49,12 @@ import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -56,6 +62,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
@@ -71,8 +78,11 @@ import com.migrainetracker.bodymap.ViewKind
 import com.migrainetracker.data.Episode
 import com.migrainetracker.data.EpisodeRepository
 import com.migrainetracker.data.EpisodeType
+import com.migrainetracker.data.EpisodeUpdate
 import com.migrainetracker.data.Presets
 import com.migrainetracker.data.Relief
+import com.migrainetracker.data.latestObservation
+import com.migrainetracker.data.progressionError
 import com.migrainetracker.ui.components.ChipSelector
 import com.migrainetracker.ui.components.NoInsets
 import com.migrainetracker.ui.components.SectionCard
@@ -96,12 +106,21 @@ data class EditorState(
     val treatments: List<String> = emptyList(),
     val relief: Relief? = null,
     val notes: String = "",
+    val updates: List<EpisodeUpdate> = emptyList(),
+)
+
+fun EditorState.toEpisode(id: Long = 0) = Episode(
+    id = id, type = type, startTime = start, endTime = if (ended) end else null,
+    severity = severity, triggers = triggers, locations = locations, treatments = treatments,
+    relief = relief, notes = notes.trim(), updates = updates.sortedBy { it.time },
 )
 
 class EditorViewModel(handle: SavedStateHandle, private val repo: EpisodeRepository) : ViewModel() {
     private val id: Long = handle["id"] ?: 0L
     val isNew get() = id == 0L
     private var original: Episode? = null
+    private var initialState: EditorState? = null
+    val hasChanges get() = state != initialState
 
     var state by mutableStateOf<EditorState?>(null)
         private set
@@ -109,6 +128,9 @@ class EditorViewModel(handle: SavedStateHandle, private val repo: EpisodeReposit
         private set
     var treatmentOptions by mutableStateOf(Presets.treatments)
         private set
+    var saving by mutableStateOf(false)
+        private set
+    var operationError by mutableStateOf<String?>(null)
 
     init {
         viewModelScope.launch {
@@ -122,8 +144,9 @@ class EditorViewModel(handle: SavedStateHandle, private val repo: EpisodeReposit
                 type = e.type, start = e.startTime, ended = e.endTime != null,
                 end = e.endTime ?: System.currentTimeMillis(), severity = e.severity,
                 triggers = e.triggers, locations = e.locations, treatments = e.treatments,
-                relief = e.relief, notes = e.notes,
+                relief = e.relief, notes = e.notes, updates = e.updates,
             )
+            initialState = state
         }
     }
 
@@ -131,21 +154,23 @@ class EditorViewModel(handle: SavedStateHandle, private val repo: EpisodeReposit
 
     /** Returns an error message, or null after saving. */
     fun save(onSaved: () -> Unit): String? {
-        val s = state ?: return null
-        if (s.ended && s.end < s.start) return "The end time must be after the start time."
-        val episode = Episode(
-            id = original?.id ?: 0L,
-            type = s.type,
-            startTime = s.start,
-            endTime = if (s.ended) s.end else null,
-            severity = s.severity,
-            triggers = s.triggers,
-            locations = s.locations,
-            treatments = s.treatments,
-            relief = s.relief,
-            notes = s.notes.trim(),
-        )
-        viewModelScope.launch { repo.save(episode); onSaved() }
+        val s = state ?: return "The episode has not loaded yet."
+        if (saving) return "Please wait for the current save to finish."
+        val episode = s.toEpisode(original?.id ?: 0L)
+        episode.progressionError()?.let { return it }
+        saving = true
+        viewModelScope.launch {
+            try {
+                repo.save(episode)
+                onSaved()
+            } catch (e: SQLiteException) {
+                operationError = "Could not save the episode. Your edits are still here; please try again."
+            } catch (e: IllegalArgumentException) {
+                operationError = e.message
+            } finally {
+                saving = false
+            }
+        }
         return null
     }
 
@@ -171,16 +196,22 @@ fun EpisodeEditorScreen(onDone: () -> Unit, vm: EditorViewModel = viewModel(fact
     val s = vm.state
     var error by remember { mutableStateOf<String?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var addingUpdate by rememberSaveable { mutableStateOf(false) }
+    var editingUpdateTime by rememberSaveable { mutableStateOf<Long?>(null) }
+    var deletingUpdateTime by rememberSaveable { mutableStateOf<Long?>(null) }
+    var confirmDiscard by remember { mutableStateOf(false) }
+    val goBack: () -> Unit = { if (vm.hasChanges) confirmDiscard = true else onDone() }
+    BackHandler(enabled = vm.hasChanges, onBack = goBack)
 
     Scaffold(
         contentWindowInsets = NoInsets,
         topBar = {
             TopAppBar(
                 title = { Text(if (vm.isNew) "Log episode" else "Edit episode") },
-                navigationIcon = { IconButton(onClick = onDone) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
+                navigationIcon = { IconButton(onClick = goBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
                 actions = {
                     if (!vm.isNew) IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Filled.Delete, "Delete") }
-                    TextButton(onClick = { error = vm.save(onDone) }, enabled = s != null) { Text("Save") }
+                    TextButton(onClick = { error = vm.save(onDone) }, enabled = s != null && !vm.saving) { Text("Save") }
                 },
             )
         },
@@ -219,20 +250,18 @@ fun EpisodeEditorScreen(onDone: () -> Unit, vm: EditorViewModel = viewModel(fact
                 }
             }
 
-            SectionCard("Severity") {
-                val c = severityColor(s.severity)
-                Text("${s.severity}/10 · ${Fmt.severityLabel(s.severity)}", color = c, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
-                Slider(
-                    value = s.severity.toFloat(),
-                    onValueChange = { v -> vm.update { it.copy(severity = v.toInt().coerceIn(1, 10)) } },
-                    valueRange = 1f..10f,
-                    steps = 8,
-                    colors = SliderDefaults.colors(thumbColor = c, activeTrackColor = c),
-                )
-                Row { Text("1 Mild", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall); Text("10 Worst", style = MaterialTheme.typography.bodySmall) }
+            EpisodeProgression(
+                episode = s.toEpisode(),
+                onAdd = { addingUpdate = true },
+                onEdit = { editingUpdateTime = it.time },
+                onDelete = { deletingUpdateTime = it.time },
+            )
+
+            SectionCard("Severity at start") {
+                SeverityPicker(s.severity) { v -> vm.update { it.copy(severity = v) } }
             }
 
-            SectionCard("Where is the pain?") {
+            SectionCard("Pain locations at start") {
                 PainLocationPicker(s.locations) { id -> vm.update { it.copy(locations = it.locations.toggle(id)) } }
             }
 
@@ -265,15 +294,15 @@ fun EpisodeEditorScreen(onDone: () -> Unit, vm: EditorViewModel = viewModel(fact
                 )
             }
 
-            Button(onClick = { error = vm.save(onDone) }, modifier = Modifier.fillMaxWidth()) { Text("Save") }
+            Button(onClick = { error = vm.save(onDone) }, enabled = !vm.saving, modifier = Modifier.fillMaxWidth()) { Text("Save episode") }
             Spacer(Modifier.height(24.dp))
         }
     }
 
-    error?.let { msg ->
+    (error ?: vm.operationError)?.let { msg ->
         AlertDialog(
-            onDismissRequest = { error = null },
-            confirmButton = { TextButton(onClick = { error = null }) { Text("OK") } },
+            onDismissRequest = { error = null; vm.operationError = null },
+            confirmButton = { TextButton(onClick = { error = null; vm.operationError = null }) { Text("OK") } },
             title = { Text("Can't save yet") },
             text = { Text(msg) },
         )
@@ -286,6 +315,112 @@ fun EpisodeEditorScreen(onDone: () -> Unit, vm: EditorViewModel = viewModel(fact
             title = { Text("Delete this episode?") },
             text = { Text("This can't be undone unless you restore a backup.") },
         )
+    }
+    if (s != null && (addingUpdate || editingUpdateTime != null)) {
+        val initial = s.updates.firstOrNull { it.time == editingUpdateTime }
+            ?: s.toEpisode().latestObservation().copy(
+                time = minOf(System.currentTimeMillis(), if (s.ended) s.end else Long.MAX_VALUE),
+                notes = "",
+            )
+        UpdateDialog(
+            initial = initial,
+            episode = s.toEpisode(),
+            originalTime = editingUpdateTime,
+            onDismiss = { addingUpdate = false; editingUpdateTime = null },
+            onConfirm = { observation ->
+                val oldTime = editingUpdateTime
+                vm.update { it.copy(updates = (it.updates.filterNot { u -> u.time == oldTime } + observation).sortedBy { u -> u.time }) }
+                addingUpdate = false
+                editingUpdateTime = null
+            },
+        )
+    }
+    deletingUpdateTime?.let { time ->
+        AlertDialog(
+            onDismissRequest = { deletingUpdateTime = null },
+            title = { Text("Remove this update?") },
+            text = { Text("The episode and its other observations will be kept. Save the episode to keep this change.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    vm.update { it.copy(updates = it.updates.filterNot { u -> u.time == time }) }
+                    deletingUpdateTime = null
+                }) { Text("Remove") }
+            },
+            dismissButton = { TextButton(onClick = { deletingUpdateTime = null }) { Text("Cancel") } },
+        )
+    }
+    if (confirmDiscard) {
+        AlertDialog(
+            onDismissRequest = { confirmDiscard = false },
+            title = { Text("Discard unsaved changes?") },
+            text = { Text("Your episode updates and other edits have not been saved yet.") },
+            confirmButton = { TextButton(onClick = onDone) { Text("Discard") } },
+            dismissButton = { TextButton(onClick = { confirmDiscard = false }) { Text("Keep editing") } },
+        )
+    }
+}
+
+@Composable
+private fun SeverityPicker(severity: Int, onChange: (Int) -> Unit) {
+    val c = severityColor(severity)
+    Text("$severity/10 · ${Fmt.severityLabel(severity)}", color = c, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
+    Slider(
+        value = severity.toFloat(), onValueChange = { onChange(it.toInt().coerceIn(1, 10)) },
+        valueRange = 1f..10f, steps = 8,
+        colors = SliderDefaults.colors(thumbColor = c, activeTrackColor = c),
+    )
+    Row {
+        Text("1 Mild", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+        Text("10 Worst", style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+@Composable
+internal fun UpdateDialog(
+    initial: EpisodeUpdate,
+    episode: Episode,
+    originalTime: Long?,
+    onDismiss: () -> Unit,
+    onConfirm: (EpisodeUpdate) -> Unit,
+) {
+    var time by rememberSaveable { mutableLongStateOf(initial.time) }
+    var severity by rememberSaveable { mutableIntStateOf(initial.severity) }
+    var locations by rememberSaveable(stateSaver = listSaver<List<String>, String>(save = { it }, restore = { it })) {
+        mutableStateOf(initial.locations)
+    }
+    var notes by rememberSaveable { mutableStateOf(initial.notes) }
+    val draft = EpisodeUpdate(time, severity, locations.toList(), notes.trim())
+    val validationError = episode.copy(
+        updates = episode.updates.filterNot { it.time == originalTime } + draft,
+    ).progressionError()
+
+    Dialog(onDismissRequest = onDismiss) {
+        androidx.compose.material3.Surface(shape = MaterialTheme.shapes.large) {
+            Column(Modifier.fillMaxWidth().padding(16.dp).heightIn(max = 620.dp)) {
+                Text(if (originalTime == null) "Add episode update" else "Edit episode update", style = MaterialTheme.typography.titleLarge)
+                Column(
+                    Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text("Record the pain at this time. The starting observation stays unchanged.", style = MaterialTheme.typography.bodySmall)
+                    DateTimeField("Update time", time) { time = it }
+                    SeverityPicker(severity) { severity = it }
+                    PainLocationPicker(locations) { locations = locations.toggle(it) }
+                    OutlinedTextField(
+                        notes, { notes = it.take(2000) }, label = { Text("Update notes") },
+                        placeholder = { Text("What changed, treatment taken, symptoms...") },
+                        minLines = 2, modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                validationError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = onDismiss) { Text("Cancel") }
+                    TextButton(onClick = { onConfirm(draft) }, enabled = validationError == null) {
+                        Text(if (originalTime == null) "Add to episode" else "Apply update")
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -330,7 +465,7 @@ private fun PainLocationPicker(selected: List<String>, onToggle: (String) -> Uni
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun DateTimeField(label: String, millis: Long, onChange: (Long) -> Unit) {
     val zone = ZoneId.systemDefault()
@@ -340,7 +475,7 @@ private fun DateTimeField(label: String, millis: Long, onChange: (Long) -> Unit)
     val is24h = android.text.format.DateFormat.is24HourFormat(LocalContext.current)
 
     Text(label, style = MaterialTheme.typography.labelLarge)
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedButton(onClick = { showDate = true }) {
             Icon(Icons.Filled.DateRange, null); Spacer(Modifier.padding(3.dp)); Text(Fmt.date(millis))
         }

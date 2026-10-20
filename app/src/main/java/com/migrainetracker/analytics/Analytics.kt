@@ -4,6 +4,7 @@ import com.migrainetracker.bodymap.BodyArea
 import com.migrainetracker.bodymap.BodyRegions
 import com.migrainetracker.data.Episode
 import com.migrainetracker.data.EpisodeType
+import com.migrainetracker.data.allLocations
 import com.migrainetracker.data.durationMillis
 import java.time.DayOfWeek
 import java.time.Instant
@@ -105,18 +106,19 @@ object Analytics {
             Bucket("Extreme (9–10)", episodes.count { it.severity >= 9 }),
         )
 
-        val locationCounts = episodes.flatMap { it.locations.distinct() }.groupingBy { it }.eachCount()
+        val locationCounts = episodes.flatMap { it.allLocations() }.groupingBy { it }.eachCount()
 
         val bodyAreas = BodyArea.entries.map { a ->
-            Bucket(a.label, episodes.count { e -> e.locations.any { BodyRegions.area(it) == a } })
+            Bucket(a.label, episodes.count { e -> e.allLocations().any { BodyRegions.area(it) == a } })
         }
 
         val sides = run {
             var left = 0; var right = 0; var both = 0; var center = 0
             for (e in episodes) {
-                if (e.locations.isEmpty()) continue
-                val l = e.locations.any { it.startsWith("left_") }
-                val r = e.locations.any { it.startsWith("right_") }
+                val locations = e.allLocations()
+                if (locations.isEmpty()) continue
+                val l = locations.any { it.startsWith("left_") }
+                val r = locations.any { it.startsWith("right_") }
                 when {
                     l && r -> both++
                     l -> left++
@@ -171,7 +173,7 @@ object Analytics {
             durationMigraine = durStats(migraines),
             severityBuckets = severityBuckets,
             triggers = groupStats(episodes, { it.triggers }, { it }),
-            locations = groupStats(episodes, { it.locations }, BodyRegions::label),
+            locations = groupStats(episodes, { it.allLocations() }, BodyRegions::label),
             locationCounts = locationCounts,
             bodyAreas = bodyAreas,
             sides = sides,

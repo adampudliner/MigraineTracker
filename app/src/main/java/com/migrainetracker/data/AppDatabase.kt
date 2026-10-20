@@ -27,6 +27,12 @@ class Converters {
     @TypeConverter
     fun toList(value: String): List<String> =
         if (value.isBlank()) emptyList() else Json.decodeFromString(value)
+
+    @TypeConverter
+    fun fromUpdates(value: List<EpisodeUpdate>): String = Json.encodeToString(value)
+
+    @TypeConverter
+    fun toUpdates(value: String): List<EpisodeUpdate> = Json.decodeFromString(value)
 }
 
 @Dao
@@ -62,12 +68,18 @@ interface EpisodeDao {
     }
 }
 
-@Database(entities = [Episode::class], version = 2, exportSchema = false)
+@Database(entities = [Episode::class], version = 3, exportSchema = false)
 @TypeConverters(Converters::class)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun episodeDao(): EpisodeDao
 
     companion object {
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE episodes ADD COLUMN updates TEXT NOT NULL DEFAULT '[]'")
+            }
+        }
+
         /** v2 split the "top of head" region into left and right halves. */
         val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -89,7 +101,7 @@ abstract class AppDatabase : RoomDatabase() {
         // which the Android sandbox makes inaccessible to every other app.
         fun create(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, "episodes.db")
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .build()
     }
 }

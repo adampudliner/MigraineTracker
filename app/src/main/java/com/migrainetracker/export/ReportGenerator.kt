@@ -15,7 +15,9 @@ import com.migrainetracker.bodymap.BodyRegions
 import com.migrainetracker.bodymap.Pt
 import com.migrainetracker.bodymap.ViewKind
 import com.migrainetracker.data.Episode
+import com.migrainetracker.data.allLocations
 import com.migrainetracker.data.durationMillis
+import com.migrainetracker.data.progression
 import com.migrainetracker.util.Fmt
 import java.io.OutputStream
 import java.io.OutputStreamWriter
@@ -35,8 +37,9 @@ object ReportGenerator {
         val w = OutputStreamWriter(out, Charsets.UTF_8)
         w.write("\uFEFF") // BOM so Excel detects UTF-8
         w.write(listOf(
-            "Type", "Start", "End", "Duration (minutes)", "Severity (1-10)", "Triggers",
-            "Pain locations", "Treatments", "Relief", "Notes",
+            "Type", "Start", "End", "Duration (minutes)", "Severity at start (1-10)", "Triggers",
+            "Pain locations at start", "Treatments", "Relief", "Notes",
+            "Update count", "Progression (time | severity | locations | notes)",
         ).joinToString(",") { csv(it) } + "\r\n")
         for (e in episodes.sortedBy { it.startTime }) {
             w.write(listOf(
@@ -50,6 +53,11 @@ object ReportGenerator {
                 e.treatments.joinToString("; "),
                 e.relief?.label ?: "",
                 e.notes,
+                e.updates.size.toString(),
+                e.updates.sortedBy { it.time }.joinToString("\n") { u ->
+                    "${Fmt.dateTime(u.time)} | ${u.severity}/10 | " +
+                        u.locations.joinToString("; ", transform = BodyRegions::label) + " | ${u.notes}"
+                },
             ).joinToString(",") { csv(it) } + "\r\n")
         }
         w.flush()
@@ -83,6 +91,7 @@ object ReportGenerator {
         }
 
         pdf.heading("Summary")
+        pdf.para("Severity statistics use the initial rating. Location statistics include all observations, counted once per episode. Updates are not separate episodes.")
         pdf.table(
             listOf("Measure", "Value"),
             listOf(
@@ -166,7 +175,7 @@ object ReportGenerator {
                         e.type.label,
                         e.durationMillis()?.let { Fmt.duration(it) } ?: "Ongoing",
                         "${e.severity}",
-                        e.locations.joinToString(", ") { BodyRegions.label(it) },
+                        e.allLocations().joinToString(", ") { BodyRegions.label(it) },
                         e.triggers.joinToString(", "),
                         e.treatments.joinToString(", ") + (e.relief?.let { " (${it.label.lowercase()})" } ?: ""),
                     )
@@ -176,9 +185,34 @@ object ReportGenerator {
                 widths.toFloatArray(),
                 fontSize = 8f,
             )
+            for (e in episodes.filter { it.updates.isNotEmpty() }) {
+                pdf.heading("${e.type.label} progression - ${Fmt.dateTime(e.startTime)}")
+                pdf.para("Initial ${e.severity}/10; latest ${e.progression().last().severity}/10; peak ${e.progression().maxOf { it.severity }}/10.")
+                val progressionHeaders = mutableListOf("Recorded at", "Since start", "Severity", "Pain locations")
+                if (options.includeNotes) progressionHeaders += "Notes"
+                pdf.table(
+                    progressionHeaders,
+                    progressionRows(e, options.includeNotes),
+                    if (options.includeNotes) floatArrayOf(0.2f, 0.12f, 0.1f, 0.28f, 0.3f)
+                    else floatArrayOf(0.25f, 0.15f, 0.15f, 0.45f),
+                )
+                pdf.para(e.endTime?.let { "Ended ${Fmt.dateTime(it)}; duration ${Fmt.duration(e.durationMillis())}." } ?: "Episode still ongoing.")
+            }
         }
         pdf.finish(out)
     }
+
+    internal fun progressionRows(episode: Episode, includeNotes: Boolean): List<List<String>> =
+        episode.progression().mapIndexed { index, point ->
+            val row = mutableListOf(
+                Fmt.dateTime(point.time) + if (index == 0) " (start)" else "",
+                Fmt.duration(point.time - episode.startTime),
+                "${point.severity}/10",
+                point.locations.joinToString(", ", transform = BodyRegions::label).ifEmpty { "Not recorded" },
+            )
+            if (includeNotes) row += point.notes
+            row
+        }
 
     private fun groupTable(pdf: PdfBuilder, stats: List<GroupStat>, name: String, a: AnalyticsResult, relief: Boolean) {
         if (stats.isEmpty()) {
@@ -272,28 +306,39 @@ private class PdfBuilder {
         val lh = fontSize + 2.5f
         val colW = widths.map { it * contentW }
 
-        fun drawRow(cells: List<String>, paint: Paint, fill: Paint?) {
-            val wrapped = cells.mapIndexed { i, s -> wrap(s, paint, colW[i] - 2 * pad) }
-            val h = wrapped.maxOf { it.size.coerceAtLeast(1) } * lh + 2 * pad
-            ensure(h)
+        fun drawLines(wrapped: List<List<String>>, start: Int, count: Int, paint: Paint, fill: Paint?) {
+            val h = count * lh + 2 * pad
             fill?.let { canvas.drawRect(margin, y, margin + contentW, y + h, it) }
             var x = margin
             wrapped.forEachIndexed { i, lines ->
-                lines.forEachIndexed { li, l -> canvas.drawText(l, x + pad, y + pad + (li + 1) * lh - 2.5f, paint) }
+                lines.drop(start).take(count).forEachIndexed { li, l ->
+                    canvas.drawText(l, x + pad, y + pad + (li + 1) * lh - 2.5f, paint)
+                }
                 x += colW[i]
             }
             y += h
             canvas.drawLine(margin, y, margin + contentW, y, line)
         }
 
-        ensure(lh * 3)
-        drawRow(headers, head, headerFill)
+        val wrappedHeaders = headers.mapIndexed { i, s -> wrap(s, head, colW[i] - 2 * pad) }
+        val headerLines = wrappedHeaders.maxOf { it.size }
+        ensure((headerLines + 2) * lh + 4 * pad)
+        drawLines(wrappedHeaders, 0, headerLines, head, headerFill)
         for (r in rows) {
-            if (y + lh * 2 + 2 * pad > pageH - margin - 10) {
-                newPage()
-                drawRow(headers, head, headerFill)
+            val wrapped = r.mapIndexed { i, s -> wrap(s, cell, colW[i] - 2 * pad) }
+            val lineCount = wrapped.maxOf { it.size }
+            var start = 0
+            while (start < lineCount) {
+                var available = ((pageH - margin - 10 - y - 2 * pad) / lh).toInt()
+                if (available < 1) {
+                    newPage()
+                    drawLines(wrappedHeaders, 0, headerLines, head, headerFill)
+                    available = ((pageH - margin - 10 - y - 2 * pad) / lh).toInt()
+                }
+                val count = minOf(lineCount - start, available)
+                drawLines(wrapped, start, count, cell, null)
+                start += count
             }
-            drawRow(r, cell, null)
         }
         y += 8f
     }
@@ -353,10 +398,13 @@ private class PdfBuilder {
     }
 
     fun finish(out: OutputStream) {
-        page?.let { finishPage(it) }
-        page = null
-        doc.writeTo(out)
-        doc.close()
+        try {
+            page?.let { finishPage(it) }
+            page = null
+            doc.writeTo(out)
+        } finally {
+            doc.close()
+        }
     }
 
     private fun wrap(text: String, paint: Paint, width: Float): List<String> {
