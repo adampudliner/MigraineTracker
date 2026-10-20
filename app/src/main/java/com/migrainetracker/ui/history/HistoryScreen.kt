@@ -1,5 +1,6 @@
 package com.migrainetracker.ui.history
 
+import android.database.sqlite.SQLiteException
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,6 +18,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material3.Button
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -25,11 +27,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -51,6 +55,7 @@ import com.migrainetracker.data.Episode
 import com.migrainetracker.data.EpisodeRepository
 import com.migrainetracker.data.EpisodeType
 import com.migrainetracker.data.durationMillis
+import com.migrainetracker.data.latestObservation
 import com.migrainetracker.ui.components.NoInsets
 import com.migrainetracker.ui.components.Pill
 import com.migrainetracker.ui.theme.HeadacheColor
@@ -68,11 +73,20 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 class HistoryViewModel(private val repo: EpisodeRepository) : ViewModel() {
+    var error by mutableStateOf<String?>(null)
     val episodes: StateFlow<List<Episode>?> =
         repo.episodes.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     fun endNow(e: Episode) {
-        viewModelScope.launch { repo.save(e.copy(endTime = System.currentTimeMillis().coerceAtLeast(e.startTime))) }
+        viewModelScope.launch {
+            try {
+                repo.save(e.copy(endTime = System.currentTimeMillis().coerceAtLeast(e.startTime)))
+            } catch (e: IllegalArgumentException) {
+                error = e.message
+            } catch (e: SQLiteException) {
+                error = "Could not end the episode. Please try again."
+            }
+        }
     }
 
     companion object {
@@ -90,6 +104,14 @@ fun HistoryScreen(onEdit: (Long) -> Unit, vm: HistoryViewModel = viewModel(facto
     // Tick every 30 s so ongoing durations stay fresh.
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { delay(30_000); now = System.currentTimeMillis() } }
+    vm.error?.let {
+        AlertDialog(
+            onDismissRequest = { vm.error = null },
+            title = { Text("Could not end episode") },
+            text = { Text(it) },
+            confirmButton = { TextButton(onClick = { vm.error = null }) { Text("OK") } },
+        )
+    }
 
     Scaffold(
         contentWindowInsets = NoInsets,
@@ -149,7 +171,8 @@ private fun OngoingCard(e: Episode, now: Long, onEnd: () -> Unit, onEdit: () -> 
     ) {
         Column(Modifier.padding(16.dp)) {
             Text("Ongoing ${e.type.label.lowercase()}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            Text("Started ${Fmt.dateTime(e.startTime)} · ${Fmt.duration(now - e.startTime)} so far · severity ${e.severity}")
+            Text("Started ${Fmt.dateTime(e.startTime)} · ${Fmt.duration(now - e.startTime)} so far · latest severity ${e.latestObservation().severity}")
+            Text("Tap to view progression or add an update.", style = MaterialTheme.typography.bodySmall)
             Spacer(Modifier.padding(4.dp))
             Button(onClick = onEnd) {
                 Icon(Icons.Filled.CheckCircle, null)
@@ -162,11 +185,12 @@ private fun OngoingCard(e: Episode, now: Long, onEnd: () -> Unit, onEdit: () -> 
 
 @Composable
 private fun EpisodeRow(e: Episode, now: Long, onClick: () -> Unit) {
+    val latest = e.latestObservation()
     Card(Modifier.fillMaxWidth().clickable(onClick = onClick)) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Pill(e.type.label, if (e.type == EpisodeType.MIGRAINE) MigraineColor else HeadacheColor)
-                Pill("${e.severity}/10", severityColor(e.severity))
+                Pill("${latest.severity}/10", severityColor(latest.severity))
                 Spacer(Modifier.weight(1f))
                 Text(
                     e.durationMillis()?.let { Fmt.duration(it) } ?: "Ongoing · ${Fmt.duration(now - e.startTime)}",
@@ -174,9 +198,12 @@ private fun EpisodeRow(e: Episode, now: Long, onClick: () -> Unit) {
                 )
             }
             Text(Fmt.dateTime(e.startTime), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-            if (e.locations.isNotEmpty()) {
+            if (e.updates.isNotEmpty()) {
+                Text("Initial ${e.severity}/10 → latest ${latest.severity}/10 · ${e.updates.size} update(s)", style = MaterialTheme.typography.bodySmall)
+            }
+            if (latest.locations.isNotEmpty()) {
                 Text(
-                    "Pain: " + e.locations.joinToString(", ") { BodyRegions.label(it) },
+                    "Latest pain: " + latest.locations.joinToString(", ") { BodyRegions.label(it) },
                     style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
             }

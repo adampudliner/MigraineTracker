@@ -102,6 +102,10 @@ fun AnalyticsScreen(vm: AnalyticsViewModel = viewModel(factory = AnalyticsViewMo
                 return@Column
             }
             Overview(a)
+            Text(
+                "Severity statistics use the initial rating. Location statistics include every location recorded during an episode, counted once per episode. Updates do not count as separate episodes.",
+                style = MaterialTheme.typography.bodySmall,
+            )
             DurationCard(a)
             MonthlyCard(a)
             GroupCard("Triggers", a.triggers, a.total, emptyText = "No triggers recorded.")

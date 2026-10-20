@@ -96,6 +96,8 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
                 withContext(Dispatchers.IO) { block() } ?: success
             } catch (e: BackupException) {
                 e.message
+            } catch (e: IllegalArgumentException) {
+                "Invalid data: ${e.message}"
             } catch (e: Exception) {
                 "Something went wrong: ${e.javaClass.simpleName}"
             } finally {
@@ -343,6 +345,10 @@ private fun PasswordDialog(title: String, confirm: Boolean, onDismiss: () -> Uni
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         RadioButton(replace, { replace = true }); Text("Replace all existing episodes")
                     }
+                    Text(
+                        "Merge skips episodes with the same type and start time, including their updates. Choose Replace to fully restore a newer backup over existing history.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
                 }
             }
         },
