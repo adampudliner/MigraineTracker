@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.migrainetracker.ProgressionTest" tests="9" skipped="0" failures="0" errors="0" timestamp="2026-10-20T18:58:34" hostname="se1preadvd12" time="4.804">
+  <properties/>
+  <testcase name="invalidProgressionInBackupIsRejectedBeforeImport" classname="com.migrainetracker.ProgressionTest" time="1.675"/>
+  <testcase name="csvIncludesEveryUpdateAndEscapesNotes" classname="com.migrainetracker.ProgressionTest" time="0.106"/>
+  <testcase name="updateTimesAndSeverityAreValidated" classname="com.migrainetracker.ProgressionTest" time="0.003"/>
+  <testcase name="observationsAreChronologicalWithoutReplacingInitialState" classname="com.migrainetracker.ProgressionTest" time="0.003"/>
+  <testcase name="oldBackupsHaveNoUpdatesAndRemainReadable" classname="com.migrainetracker.ProgressionTest" time="1.455"/>
+  <testcase name="editorKeepsUpdatesWhenChangingOtherEpisodeFields" classname="com.migrainetracker.ProgressionTest" time="0.006"/>
+  <testcase name="backupAndRoomConvertersPreserveUpdatesIncludingNotes" classname="com.migrainetracker.ProgressionTest" time="1.547"/>
+  <testcase name="doctorReportProgressionRowsAreChronologicalAndRespectNotesSetting" classname="com.migrainetracker.ProgressionTest" time="0.007"/>
+  <testcase name="analyticsCountsAnEpisodeOnceAndIncludesAllLocations" classname="com.migrainetracker.ProgressionTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.migrainetracker.ProgressionDatabaseTest" tests="4" skipped="0" failures="0" errors="0" timestamp="2026-10-20T18:58:23" hostname="se1preadvd12" time="10.3">
+  <properties/>
+  <testcase name="versionTwoMigratesWithoutLosingHistory" classname="com.migrainetracker.ProgressionDatabaseTest" time="7.039"/>
+  <testcase name="updatesPersistAcrossReopenAndSurviveBackupRestore" classname="com.migrainetracker.ProgressionDatabaseTest" time="2.477"/>
+  <testcase name="versionOneMigratesThroughBothSteps" classname="com.migrainetracker.ProgressionDatabaseTest" time="0.261"/>
+  <testcase name="importUpgradesNestedLocationsAndValidatesBeforeReplacingData" classname="com.migrainetracker.ProgressionDatabaseTest" time="0.523"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

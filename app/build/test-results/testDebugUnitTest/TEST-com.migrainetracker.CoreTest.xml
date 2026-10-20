@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.migrainetracker.CoreTest" tests="5" skipped="0" failures="0" errors="0" timestamp="2026-10-20T18:58:21" hostname="se1preadvd12" time="1.164">
+  <properties/>
+  <testcase name="backupWrongPasswordAndTamperingRejected" classname="com.migrainetracker.CoreTest" time="0.629"/>
+  <testcase name="backupRoundTrip" classname="com.migrainetracker.CoreTest" time="0.235"/>
+  <testcase name="legacyTopOfHeadIsSplitIntoBothSides" classname="com.migrainetracker.CoreTest" time="0.058"/>
+  <testcase name="bodyMapHitTesting" classname="com.migrainetracker.CoreTest" time="0.004"/>
+  <testcase name="analyticsComputesDurationsTriggersLocations" classname="com.migrainetracker.CoreTest" time="0.231"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>
